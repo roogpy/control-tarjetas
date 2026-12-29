@@ -80,8 +80,27 @@ const SECTIONS = {
   "PAGOS": "payment", "ADELANTO": "cash_advance", "COSTOS Y COMISIONES": "fee", "COMISIONES": "fee",
   "CARGOS": "fee", "INTERESES": "interest",
 };
-// Credit line and available may sit on the next line or one line further down.
-const CREDIT_RE = /L[IÍ]NEA DE CR[EÉ]DITO DISPONIBLE[^\n]*\n(?:[^\d\n][^\n]*\n)?\s*([\d.,]+)\s+([\d.,]+)/i;
+// Credit line and available: the first of the next 3 lines that holds two money amounts
+// (thousands separators required, so a calendar day such as "31" is never taken for the limit).
+const MONEY = /\b\d{1,3}(?:\.\d{3})+\b|\b\d{1,3}(?:,\d{3})+\b/g;
+function creditLine(text) {
+  const i = text.search(/L[IÍ]NEA DE CR[EÉ]DITO DISPONIBLE/i);
+  if (i < 0) return [null, null];
+  for (const line of text.slice(i).split("\n").slice(1, 4)) {
+    const m = line.match(MONEY);
+    if (m && m.length >= 2) return [parseAmount(m[0], "PYG"), parseAmount(m[1], "PYG")];
+  }
+  return [null, null];
+}
+
+// Same processor layout as the five known banks, even when the bank's name is not in the text.
+export function looksLikeProcessorStatement(text) {
+  return /RESUMEN ESTADO FINANCIERO/i.test(text) && /FEC\.\s*OPERACI/i.test(text) && /TARJETA:?\s+[\d*\s]{12,23}/i.test(text);
+}
+export function cardLast4(text) {
+  const m = /TARJETA:?\s+[\d*\s]{12,23}?(\d{4})\s+[A-Za-zÁÉÍÓÚáéíóú]/im.exec(text);
+  return m ? m[1] : null;
+}
 
 export const mask = text => text.replace(CARD_NUMBER, m => "****" + m.replace(/\D/g, "").slice(-4));
 
@@ -112,14 +131,14 @@ export function parseStatement(text, bankKey = detectBank(text)) {
   const nxt = /Pr[oó]ximo\s+(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}\/\d{2}\/\d{2,4})/.exec(text);
   const amt = label => { const v = first(new RegExp(label + String.raw`\s+(-?[\d.,]+)`, "i"), text); return v === null ? null : parseAmount(v, "PYG"); };
   const cardId = last4 ? `${bank}-${brand}-${last4}` : null;
+  const [creditLimit, available] = creditLine(text);
 
   const header = {
     bank: bankKey, bankName: BANK_NAMES[bankKey], brand, brandFull, last4, card_id: cardId,
     statement_period: period, closing_date: closing, due_date: due,
     next_closing_date: nxt ? ddmmyy(nxt[1]) : null, next_due_date: nxt ? ddmmyy(nxt[2]) : null,
     tan: parseAmount(first(/T\.A\.N\.?[^\d]*?([\d.,]+)/, text) || first(/([\d]+,\d{2})\s*\n?\s*T\.A\.N/, text), "USD"),
-    credit_line: parseAmount(first(CREDIT_RE, text, 1), "PYG"),
-    available: parseAmount(first(CREDIT_RE, text, 2), "PYG"),
+    credit_line: creditLimit, available,
     summary: {
       prev_balance: amt(String.raw`Deuda Anterior`),
       payments: amt(String.raw`\(-\)\s*Pagos`),

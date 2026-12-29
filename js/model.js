@@ -130,7 +130,7 @@ export function monthView(state, period) {
     const s = sts.find(x => x.card_id === id) || {};
     return { ...c, id, balance: s.balance || 0, due: s.due_date || "", autodebit: s.auto_debit || null,
              provisional: s.reconciled === "provisional", reconciled: s.reconciled || "", reconcileDiff: s.reconcile_diff || 0,
-             limit: s.credit_line || c.credit_limit || 0, available: s.available ?? null };
+             limit: validLimit(s.credit_line) || validLimit(c.credit_limit) || 0, available: s.available ?? null };
   }).sort((a, b) => cardOrder(state, a.id) - cardOrder(state, b.id));
 
   const rules = state.rules;
@@ -226,6 +226,8 @@ export function monthView(state, period) {
            dismissedIds: alerts.filter(a => dismissed.has(a.id)).map(a => a.id) };
 }
 
+// A credit line under Gs. 100.000 is a misread (a calendar day, a count), never a real limit.
+const validLimit = v => (Number(v) >= 100000 ? Number(v) : 0);
 function cardOrder(state, id) { const i = Object.keys(state.cards).indexOf(id); return i < 0 ? 99 : i; }
 function sumBy(rows, f) { const o = {}; for (const r of rows) o[f(r)] = (o[f(r)] || 0) + r.amount; return o; }
 function alert(c, level, title, text, amount) {
@@ -243,7 +245,7 @@ export function applyStatement(state, header, rows) {
   const prev = state.cards[id] || {};
   if (!state.cards[id]) state.cards[id] = {};
   Object.assign(state.cards[id], { id, bank: header.bank, bankName: header.bankName, brandFull: header.brandFull,
-    last4: header.last4, credit_limit: header.credit_line || prev.credit_limit || 0 });
+    last4: header.last4, credit_limit: validLimit(header.credit_line) || prev.credit_limit || 0 });
   state.statements = state.statements.filter(s => !(s.card_id === id && s.period === period));
   state.tx = state.tx.filter(t => !(t.card_id === id && t.period === period));
   state.statements.push({ card_id: id, period, closing_date: header.closing_date, due_date: header.due_date,

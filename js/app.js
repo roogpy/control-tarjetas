@@ -1,5 +1,5 @@
 // Control de tarjetas: UI. All data stays in this device's IndexedDB.
-import { parseStatement, reconcile, detectBank, SPEND_TYPES, FINANCE_TYPES, BANK_NAMES } from "./parser.js";
+import { parseStatement, reconcile, detectBank, looksLikeProcessorStatement, cardLast4, SPEND_TYPES, FINANCE_TYPES, BANK_NAMES } from "./parser.js";
 import { pdfToText } from "./pdftext.js";
 import { monthView, periods, periodLabel, applyStatement, matchRule, BASE_CATEGORIES, HIDDEN_CATEGORY,
          UNCATEGORIZED, prevPeriods } from "./model.js";
@@ -311,13 +311,17 @@ async function importFiles(files) {
     try {
       const text = await readPdf(f);
       if (text.replace(/\s/g, "").length < 80) throw new Error("El PDF no tiene texto: parece escaneado o es una foto. Descargá el extracto en PDF desde el banco.");
-      const bank = detectBank(text);
-      if (!bank) throw new Error("No se reconoce el banco. La app lee extractos de GNB, FPJ, ueno, Continental e Itaú.");
-      const { header, rows } = parseStatement(text, bank);
-      if (!header.card_id || !header.statement_period) throw new Error("No se encontró el número de tarjeta o la fecha de cierre en el extracto.");
-      item.header = header; item.rows = rows; item.rec = reconcile(header, rows);
-      item.existing = state.statements.find(s => s.card_id === header.card_id && s.period === header.statement_period) || null;
-      item.selected = true;
+      let bank = detectBank(text);
+      if (!bank) {
+        // Bank name missing from the text (some FPJ statements): same layout, so take the bank of
+        // the saved card with the same last 4 digits, or let the user choose it.
+        if (!looksLikeProcessorStatement(text)) throw new Error("No se reconoce el banco. La app lee extractos de GNB, FPJ, ueno, Continental e Itaú.");
+        const l4 = cardLast4(text);
+        const known = [...new Set(Object.values(state.cards).filter(c => c.last4 === l4).map(c => c.bank))];
+        if (known.length === 1) { bank = known[0]; item.bankNote = `Banco tomado de tu tarjeta ···${l4} ya cargada.`; }
+        else { item.needsBank = true; item.text = text; item.last4 = l4; }
+      }
+      if (bank) fillItem(item, text, bank);
     } catch (e) {
       item.error = e.code === "skipped" ? "Omitido: no se ingresó la contraseña." : (e.message || "No se pudo leer el PDF.");
     }
@@ -325,9 +329,19 @@ async function importFiles(files) {
   }
   renderImportList();
 }
+function fillItem(item, text, bank) {
+  const { header, rows } = parseStatement(text, bank);
+  if (!header.card_id || !header.statement_period) throw new Error("No se encontró el número de tarjeta o la fecha de cierre en el extracto.");
+  item.header = header; item.rows = rows; item.rec = reconcile(header, rows);
+  item.existing = state.statements.find(s => s.card_id === header.card_id && s.period === header.statement_period) || null;
+  item.selected = true; item.needsBank = false; delete item.text;
+}
 function renderImportList() {
   el("importList").innerHTML = pending.map((it, i) => {
     if (it.error) return `<div class="item"><div class="top"><b>${esc(it.name)}</b></div><p class="status bad">${esc(it.error)}</p></div>`;
+    if (it.needsBank) return `<div class="item"><div class="top"><b>${esc(it.name)}</b></div>
+      <p class="status warn">El extracto no dice de qué banco es${it.last4 ? ` (tarjeta ···${esc(it.last4)})` : ""}. Elegilo para leerlo:</p>
+      <select data-bank="${i}" aria-label="Banco del extracto"><option value="">Elegí el banco</option>${Object.entries(BANK_NAMES).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>`;
     const h = it.header, r = it.rec;
     const counts = it.rows.filter(x => x.type !== "payment").length;
     const exists = it.existing ? `<p class="status warn">Ya hay datos de esta tarjeta para ${periodLabel(h.statement_period)}${it.existing.reconciled === "provisional" ? " (provisorios)" : ""}: se van a reemplazar.</p>` : "";
@@ -337,7 +351,7 @@ function renderImportList() {
     return `<label class="item"><span class="top"><b>${esc(BANK_NAMES[h.bank])} ${esc(title(h.brandFull))} ···${esc(h.last4)}</b>
       <span><input type="checkbox" data-pick="${i}"${it.selected ? " checked" : ""}> Guardar</span></span>
       <span class="muted" style="font-size:14px">${cap(periodLabel(h.statement_period))} · cierre ${ddmm(h.closing_date)} · vence ${ddmm(h.due_date)} · ${counts} movimientos · deuda ${fmt(h.balances.PYG.balance)}</span>
-      ${recTxt}${unp}${exists}</label>`;
+      ${it.bankNote ? `<p class="muted" style="font-size:13px">${esc(it.bankNote)}</p>` : ""}${recTxt}${unp}${exists}</label>`;
   }).join("") || `<p class="muted">No hay PDF para cargar.</p>`;
   el("importSave").disabled = !pending.some(p => p.selected && !p.error);
 }
@@ -428,7 +442,15 @@ function wire() {
   document.querySelectorAll('[data-act="restore"]').forEach(b => b.onclick = () => el("backupInput").click());
   el("pdfInput").onchange = e => { const f = e.target.files; if (f?.length) importFiles(f); e.target.value = ""; };
   el("backupInput").onchange = e => { const f = e.target.files?.[0]; if (f) restore(f); e.target.value = ""; };
-  el("importList").addEventListener("change", e => { const i = e.target.dataset.pick; if (i !== undefined) { pending[i].selected = e.target.checked; renderImportList(); } });
+  el("importList").addEventListener("change", e => {
+    const i = e.target.dataset.pick; if (i !== undefined) { pending[i].selected = e.target.checked; renderImportList(); return; }
+    const b = e.target.dataset.bank;
+    if (b !== undefined && e.target.value) {
+      const it = pending[b];
+      try { fillItem(it, it.text, e.target.value); } catch (err) { it.error = err.message; it.needsBank = false; }
+      renderImportList();
+    }
+  });
   el("importForm").addEventListener("submit", e => { e.preventDefault(); el("dlgImport").close(); saveImport(); });
   document.querySelectorAll("dialog [data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 
