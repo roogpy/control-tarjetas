@@ -5,6 +5,7 @@ import { monthView, periods, periodLabel, applyStatement, matchRule, BASE_CATEGO
          UNCATEGORIZED, prevPeriods } from "./model.js";
 import { load, save, persist, emptyState, validateBackup, toBackup } from "./store.js";
 
+export const APP_VERSION = "2026-12-29.3";
 const TYPE_ES = { purchase: "compra", installment: "cuota", refund: "reintegro", payment: "pago", interest: "interés",
                   fee: "comisión", tax: "IVA", cash_advance: "adelanto" };
 const el = id => document.getElementById(id);
@@ -431,6 +432,7 @@ async function restore(file) {
   commit("Respaldo importado.");
 }
 function dataSummary() {
+  el("appVersion").textContent = `Versión de la app: ${APP_VERSION}`;
   const n = state.tx.length, st = state.statements.length;
   el("dataSummary").textContent = n ? `${Object.keys(state.cards).length} tarjetas, ${st} extractos, ${n} movimientos, ${state.rules.length} reglas de comercio. Guardados solo en este dispositivo${state.updatedAt ? `, última modificación ${new Date(state.updatedAt).toLocaleString("es-PY")}` : ""}.` : "Todavía no hay datos en este dispositivo.";
 }
@@ -553,6 +555,13 @@ async function start() {
   let saved = null; try { saved = JSON.parse(localStorage.getItem("ctl-ui") || "{}").period; } catch {}
   ui.period = periods(state).includes(h) ? h : saved;
   render();
-  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }   // new version took over: load it once
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => reg.update()).catch(() => {});
+  }
 }
 start();

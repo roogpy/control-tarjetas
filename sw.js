@@ -1,5 +1,5 @@
 // Offline cache of the app shell. Only the app's own files: no request ever leaves for another site.
-const VERSION = "ctl-a6ffb8f0e6";
+const VERSION = "ctl-6dfcc5b294";
 const FILES = [
  "./",
  "css/styles.css",
@@ -46,8 +46,17 @@ self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// Network first: when online the app always runs the published version; the cache is only
+// the offline fallback, refreshed on every successful load.
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
+  e.respondWith(
+    fetch(e.request, { cache: "no-cache" })
+      .then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
+  );
 });
