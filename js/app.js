@@ -5,7 +5,7 @@ import { monthView, periods, periodLabel, applyStatement, matchRule, BASE_CATEGO
          UNCATEGORIZED, prevPeriods } from "./model.js";
 import { load, save, persist, emptyState, validateBackup, toBackup } from "./store.js";
 
-export const APP_VERSION = "2026-12-29.3";
+export const APP_VERSION = "2026-12-29.4";
 const TYPE_ES = { purchase: "compra", installment: "cuota", refund: "reintegro", payment: "pago", interest: "interés",
                   fee: "comisión", tax: "IVA", cash_advance: "adelanto" };
 const el = id => document.getElementById(id);
@@ -214,6 +214,13 @@ function renderTable(v) {
     n += 1 + ch.length;
     return row(x, ch.length ? "has-child" : "") + ch.map(r => row(r, "child")).join("") + (ui.editing === x.key ? editorRow(x) : "");
   }).join("") || `<tr><td colspan="6" class="muted">Ningún movimiento coincide con el filtro.</td></tr>`;
+  const ed = el("edForm");
+  if (ed) {
+    const box = document.querySelector(".tablebox");
+    ed.style.width = box.clientWidth + "px";
+    const cell = ed.closest("tr").getBoundingClientRect(), view = box.getBoundingClientRect();
+    if (cell.left < view.left || cell.left > view.left + 2) box.scrollLeft = 0;   // editor starts at the visible left edge
+  }
   document.querySelectorAll("[data-arrow]").forEach(a => a.textContent = a.dataset.arrow === k ? (dir < 0 ? "↓" : "↑") : "↕");
   el("count").textContent = `${n} movimientos`;
   el("sum").innerHTML = `Suma: <span class="num">${fmtCR(shown.reduce((a, x) => a + x.amount, 0))}</span>`;
@@ -546,9 +553,27 @@ function wire() {
   window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (periods(state).includes(h)) { ui.period = h; render(); } });
 }
 
+// ---------- zoom: 60% to 160% in 10% steps, per device (not part of the backup)
+const ZOOM_MIN = 60, ZOOM_MAX = 160, ZOOM_STEP = 10;
+let zoom = 100;
+try { const z = Number(localStorage.getItem("ctl-zoom")); if (z >= ZOOM_MIN && z <= ZOOM_MAX) zoom = z; } catch {}
+function applyZoom() {
+  document.body.style.zoom = zoom === 100 ? "" : String(zoom / 100);
+  el("zoomVal").textContent = `${zoom}%`;
+  document.querySelector('[data-zoom="-1"]').disabled = zoom <= ZOOM_MIN;
+  document.querySelector('[data-zoom="1"]').disabled = zoom >= ZOOM_MAX;
+  try { localStorage.setItem("ctl-zoom", String(zoom)); } catch {}
+}
+function setZoom(dir) {
+  zoom = dir === 0 ? 100 : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + dir * ZOOM_STEP));
+  applyZoom();
+}
+
 // ---------- start
 async function start() {
   wire();
+  document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => setZoom(Number(b.dataset.zoom)));
+  applyZoom();
   try { state = await load(); }
   catch (e) { toast("Este navegador no permite guardar datos: la app funciona, pero se pierde todo al cerrar."); console.error(e); }
   const h = location.hash.slice(1);

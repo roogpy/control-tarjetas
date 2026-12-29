@@ -22,6 +22,11 @@
       <button type="button" class="btn primary" id="btnImport">Cargar extractos</button>
       <button type="button" class="btn" id="btnRules">Reglas</button>
       <button type="button" class="btn" id="btnData">Datos</button>
+      <div class="zoom" role="group" aria-label="Tamaño de la pantalla">
+        <button type="button" class="btn small" data-zoom="-1" aria-label="Alejar">−</button>
+        <button type="button" class="btn small zoomval" data-zoom="0" aria-label="Restablecer tamaño" title="Volver a 100%" id="zoomVal">100%</button>
+        <button type="button" class="btn small" data-zoom="1" aria-label="Acercar">+</button>
+      </div>
     </div>
     <input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
     <input type="file" id="backupInput" accept="application/json,.json" hidden>

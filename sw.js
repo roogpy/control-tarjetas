@@ -1,5 +1,5 @@
 // Offline cache of the app shell. Only the app's own files: no request ever leaves for another site.
-const VERSION = "ctl-6dfcc5b294";
+const VERSION = "ctl-34d021f99b";
 const FILES = [
  "./",
  "css/styles.css",

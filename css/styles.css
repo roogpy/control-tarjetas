@@ -215,3 +215,9 @@ tr.editor td{background:var(--sunk);padding:12px}
 @media (max-width:520px){.cardwrap{grid-template-columns:1fr}.cardwrap>.btn{justify-self:end;margin-top:-4px}}
 .two>section{align-content:start}
 .ed #edPat{width:14em;max-width:100%}
+.zoom{display:inline-flex;gap:2px;align-items:center;background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:2px}
+.zoom .btn{border-color:transparent;background:transparent;min-width:34px;justify-content:center;font-size:16px}
+.zoom .zoomval{font:600 13px var(--mono);min-width:52px}
+/* category editor: stays inside the visible part of the table on narrow screens */
+tr.editor td{padding:0}
+tr.editor .ed{position:sticky;left:0;padding:12px;box-sizing:border-box}
