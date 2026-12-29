@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Control de tarjetas</title>
+<meta name="description" content="Control de gastos de tarjetas de crédito a partir de los extractos en PDF. Los datos quedan solo en este dispositivo.">
+<meta name="theme-color" content="#0f6b5c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div class="wrap" id="drop">
+  <div class="appbar">
+    <span class="brand"><img src="icons/icon-192.png" alt="">Control de tarjetas</span>
+    <div class="actions">
+      <button type="button" class="btn primary" id="btnImport">Cargar extractos</button>
+      <button type="button" class="btn" id="btnRules">Reglas</button>
+      <button type="button" class="btn" id="btnData">Datos</button>
+    </div>
+    <input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="backupInput" accept="application/json,.json" hidden>
+  </div>
+
+  <section class="empty" id="empty" hidden>
+    <h2>Cargá tu primer extracto</h2>
+    <ol>
+      <li>Descargá el extracto en PDF desde la app o la web de tu banco (GNB, FPJ, ueno, Continental o Itaú).</li>
+      <li>Tocá <b>Cargar extractos</b> y elegí uno o varios PDF. También podés arrastrarlos a esta pantalla.</li>
+      <li>La app lee el PDF en este dispositivo, verifica que los movimientos sumen el saldo del extracto y te muestra el mes.</li>
+    </ol>
+    <div class="actions">
+      <button type="button" class="btn primary" data-act="import">Cargar extractos</button>
+      <button type="button" class="btn" data-act="restore">Importar un respaldo</button>
+    </div>
+    <p class="footnote">Los extractos y movimientos se guardan solo en este dispositivo. No se envían a ningún servidor.</p>
+  </section>
+
+  <div id="dash" hidden>
+    <header>
+      <div>
+        <div class="eyebrow" id="eyebrow"></div>
+        <h1>Control de tarjetas</h1>
+        <p>Gasto neto de reintegros y descuentos, deuda por pagar y lo ya comprometido para el mes siguiente. Tocá una tarjeta para filtrar todo.</p>
+      </div>
+      <div class="controls">
+        <label class="monthpick"><span class="lbl">Mes</span>
+          <select id="month" aria-label="Mes del extracto"></select></label>
+        <div class="seg" role="group" aria-label="Ámbito">
+          <button type="button" data-scope="all" aria-pressed="true">Todo</button>
+          <button type="button" data-scope="personal" aria-pressed="false">Personal</button>
+          <button type="button" data-scope="negocio" aria-pressed="false">Negocio</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="kpis" id="kpis"></div>
+
+    <section>
+      <div class="sechead"><h2>Tarjetas</h2><button type="button" class="btn small" id="clearCard" hidden>Ver todas</button></div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <div class="two">
+      <section>
+        <div class="sechead"><h2>Gasto por categoría</h2><span class="muted" id="catNote"></span></div>
+        <div class="panel"><div class="cats" id="cats"></div><div class="legend" id="legend" style="margin-top:14px"></div></div>
+      </section>
+      <section>
+        <div class="sechead"><h2 id="commitTitle">Comprometido para el próximo mes</h2></div>
+        <div class="panel"><div class="commit" id="commit"></div></div>
+      </section>
+    </div>
+
+    <section>
+      <div class="sechead"><h2>Para revisar</h2><span class="muted" id="alertNote"></span></div>
+      <div class="alerts" id="alerts"></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Movimientos</h2><span class="muted" id="editNote">Tocá una categoría para cambiarla.</span></div>
+      <div class="filters">
+        <label class="sr" for="q">Buscar</label>
+        <input id="q" type="search" placeholder="Buscar comercio o detalle">
+        <select id="fcat" aria-label="Categoría"><option value="">Todas las categorías</option></select>
+        <select id="ftype" aria-label="Tipo">
+          <option value="">Todos los tipos</option>
+          <option value="spend">Compras y cuotas</option>
+          <option value="refund">Reintegros y descuentos</option>
+          <option value="cost">Costo financiero</option>
+        </select>
+      </div>
+      <div class="tablebox">
+        <table>
+          <thead><tr>
+            <th><button type="button" data-sort="date">Fecha <span data-arrow="date"></span></button></th>
+            <th>Tarjeta</th><th>Comercio</th><th>Categoría</th><th>Tipo</th>
+            <th class="r"><button type="button" data-sort="amt">Gs. <span data-arrow="amt"></span></button></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="foot"><span id="count"></span><span id="sum"></span></div>
+    </section>
+
+    <p class="footnote">Montos en guaraníes. El mes de un extracto es el de su fecha de cierre. Los pagos a la tarjeta no se listan como gasto. Las tarjetas se identifican solo por sus últimos 4 dígitos, y los datos quedan solo en este dispositivo.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="dlgImport" aria-labelledby="dlgImportTitle">
+  <form class="dlg" method="dialog" id="importForm">
+    <h2 id="dlgImportTitle">Extractos leídos</h2>
+    <div class="list" id="importList"></div>
+    <div class="row">
+      <button type="button" class="btn" data-close>Cancelar</button>
+      <button type="submit" class="btn primary" id="importSave">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgPassword" aria-labelledby="dlgPassTitle">
+  <form class="dlg" method="dialog" id="passForm">
+    <h2 id="dlgPassTitle">El PDF tiene contraseña</h2>
+    <p class="muted" id="passFile"></p>
+    <label class="field"><span class="lbl">Contraseña del PDF</span><input type="password" id="passInput" autocomplete="off"></label>
+    <p class="status bad" id="passError" hidden>Contraseña incorrecta. Probá de nuevo.</p>
+    <div class="row">
+      <button type="button" class="btn" data-close>Omitir este PDF</button>
+      <button type="submit" class="btn primary">Abrir</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgCard" aria-labelledby="dlgCardTitle">
+  <form class="dlg" method="dialog" id="cardForm">
+    <h2 id="dlgCardTitle">Tarjeta</h2>
+    <label class="field"><span class="lbl">Presupuesto mensual personal (Gs.)</span>
+      <input type="text" inputmode="numeric" id="cardBudget" placeholder="Sin presupuesto"></label>
+    <p class="muted" style="font-size:13px">Se compara contra el gasto personal del mes. Los gastos marcados como negocio no cuentan. Dejalo vacío para no usar presupuesto.</p>
+    <div class="row">
+      <button type="button" class="btn link" id="cardDelete">Borrar este mes de la tarjeta</button>
+      <button type="button" class="btn" data-close>Cancelar</button>
+      <button type="submit" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgRules" aria-labelledby="dlgRulesTitle">
+  <div class="dlg">
+    <h2 id="dlgRulesTitle">Reglas de comercio</h2>
+    <p class="muted" style="font-size:14px">Cada comercio toma la categoría de la primera regla cuyo texto coincide con el inicio de su nombre. Las reglas nuevas quedan arriba. Una regla recurrente suma ese gasto al comprometido del mes siguiente.</p>
+    <div class="list" id="rulesList"></div>
+    <div class="row"><button type="button" class="btn" data-close>Cerrar</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlgData" aria-labelledby="dlgDataTitle">
+  <div class="dlg">
+    <h2 id="dlgDataTitle">Tus datos</h2>
+    <p id="dataSummary" class="muted"></p>
+    <div class="item">
+      <b>Respaldo</b>
+      <p class="muted" style="font-size:14px">El celular y la computadora no se sincronizan. Para pasar tus datos, exportá un respaldo en un dispositivo e importalo en el otro. Guardá el archivo en un lugar privado: contiene todos tus movimientos.</p>
+      <div class="row" style="justify-content:flex-start">
+        <button type="button" class="btn primary" id="btnExport">Exportar respaldo</button>
+        <button type="button" class="btn" id="btnRestore">Importar respaldo</button>
+        <button type="button" class="btn" id="btnCsv">Movimientos del mes en CSV</button>
+      </div>
+    </div>
+    <div class="item">
+      <b>Borrar todo</b>
+      <p class="muted" style="font-size:14px">Elimina tarjetas, extractos, movimientos, reglas y ediciones de este dispositivo. No se puede deshacer: exportá un respaldo antes.</p>
+      <div class="row" style="justify-content:flex-start"><button type="button" class="btn" id="btnWipe">Borrar todos los datos</button></div>
+    </div>
+    <div class="row"><button type="button" class="btn" data-close>Cerrar</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlgConfirm" aria-labelledby="dlgConfirmTitle">
+  <form class="dlg" method="dialog">
+    <h2 id="dlgConfirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="row">
+      <button type="submit" value="no" class="btn">Cancelar</button>
+      <button type="submit" value="yes" class="btn danger" id="confirmYes"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
